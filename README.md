@@ -40,13 +40,3 @@ Because magnetic forces act strictly perpendicular to velocity ($\mathbf{F} \per
 * [`index.html`](./index.html) — Self-contained WebGL / Three.js simulation engine and RK4 physics solver[cite: 2].
 * [`Computer Graphics Research Paper.pdf`](./Computer%20Graphics%20Research%20Paper.pdf) — Full technical manuscript detailing the mathematical formulation, rendering pipeline, and applications[cite: 2, 5].
 * [`Electromagnetism Visualization Graphics.pdf`](./Electromagnetism%20Visualization%20Graphics.pdf) — Presentation deck summarizing the architecture and physical regimes[cite: 2].
-
----
-
-## Running Locally
-
-No build tools or package installations are required. Clone the repository and open `index.html` in any WebGL-enabled browser:
-
-```bash
-git clone [https://github.com/KaranveerSinghB/Lorentz-Graphics.git](https://github.com/KaranveerSinghB/Lorentz-Graphics.git)
-cd Lorentz-Graphics
