@@ -6,20 +6,19 @@
     <style>
         body { margin: 0; overflow: hidden; background-color: #080808; color: #eee; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         canvas { display: block; }
-        #ui-container { 
-            position: absolute; top: 20px; left: 20px; 
-            background: rgba(15, 15, 20, 0.9); padding: 20px; 
-            border-radius: 8px; border: 1px solid #333; 
-            width: 320px; box-shadow: 0 4px 15px rgba(0,0,0,0.8); 
+        #ui-container {
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(15, 15, 20, 0.9); padding: 20px;
+            border-radius: 8px; border: 1px solid #333;
+            width: 320px; box-shadow: 0 4px 15px rgba(0,0,0,0.8);
             max-height: 90vh; overflow-y: auto;
         }
         h2 { margin: 0 0 15px 0; font-size: 16px; color: #00ffff; text-transform: uppercase; letter-spacing: 1px; }
         .control-group { margin-bottom: 12px; }
         label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; color: #aaa; }
-        select, button { width: 100%; padding: 10px; background: #222; color: white; border: 1px solid #444; border-radius: 4px; cursor: pointer; margin-bottom: 10px; font-weight: bold; transition: 0.2s;}
+        select, button { width: 100%; padding: 10px; background: #222; color: white; border: 1px solid #444; border-radius: 4px; cursor: pointer; margin-bottom: 10px; font-weight: bold; transition: 0.2s; }
         select:hover, button:hover { background: #333; }
         input[type=range] { width: 100%; cursor: pointer; accent-color: #00ffff; }
-        
         .btn-group { display: flex; gap: 10px; margin-top: 15px; }
         #playBtn { background: #00aa55; border: none; }
         #playBtn:hover { background: #00cc66; }
@@ -27,15 +26,26 @@
         #playBtn.paused:hover { background: #eeaa00; }
         #resetBtn { background: #aa2222; border: none; }
         #resetBtn:hover { background: #cc3333; }
-        
         .divider { border-bottom: 1px solid #444; margin: 15px 0; }
+        #telemetry-hud {
+            position: absolute; bottom: 20px; right: 20px;
+            background: rgba(15, 15, 20, 0.9); padding: 15px 18px;
+            border-radius: 8px; border: 1px solid #333;
+            width: 240px; box-shadow: 0 4px 15px rgba(0,0,0,0.8);
+            font-size: 12px;
+        }
+        #telemetry-hud h3 { margin: 0 0 10px 0; font-size: 12px; color: #00ffff; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #333; padding-bottom: 6px; }
+        .metric-row { display: flex; justify-content: space-between; margin-bottom: 6px; color: #aaa; }
+        .metric-val { color: #fff; font-family: monospace; font-size: 13px; }
+        .drift-ok { color: #00ff88; }
+        .drift-warn { color: #ff5555; }
     </style>
 </head>
 <body>
 
     <div id="ui-container">
         <h2>Magnetic Field Engine</h2>
-        
+
         <select id="modeSelect">
             <option value="nasa">Van Allen Belt (NASA)</option>
             <option value="cern">Plasma Trap (CERN)</option>
@@ -47,6 +57,14 @@
             <select id="fieldShape">
                 <option value="bottle">Magnetic Bottle (Trapped)</option>
                 <option value="uniform">Uniform Field (Infinite Helix)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label style="color: #00ffff; font-weight: bold;">Numerical Integrator</label>
+            <select id="integratorSelect">
+                <option value="rk4">Runge-Kutta 4 (RK4)</option>
+                <option value="euler">Explicit Euler (1st Order)</option>
             </select>
         </div>
 
@@ -79,60 +97,65 @@
         </div>
     </div>
 
+    <div id="telemetry-hud">
+        <h3>Live Telemetry</h3>
+        <div class="metric-row"><span>Kinetic Energy (KE)</span><span class="metric-val" id="hud-ke">0.0000</span></div>
+        <div class="metric-row"><span>Energy Drift (ΔE/E₀)</span><span class="metric-val drift-ok" id="hud-drift">0.00000%</span></div>
+        <div class="metric-row"><span>Larmor Radius (r_L)</span><span class="metric-val" id="hud-larmor">0.000</span></div>
+        <div class="metric-row"><span>Pitch Angle (θ)</span><span class="metric-val" id="hud-pitch">0.0°</span></div>
+        <div class="metric-row"><span>Active Vertices</span><span class="metric-val" id="hud-pts">0</span></div>
+    </div>
+
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
     <script>
-        // 1. 3D SCENE
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
         camera.position.set(12, 10, 15);
-        
+
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.body.appendChild(renderer.domElement);
-        
+
         const controls = new THREE.OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.05;
 
-        // Visual
         const gridHelper = new THREE.GridHelper(20, 40, 0x333333, 0x111111);
         gridHelper.position.y = -5;
         scene.add(gridHelper);
-        const axesHelper = new THREE.AxesHelper(5);
-        scene.add(axesHelper);
+        scene.add(new THREE.AxesHelper(5));
 
-        // Particle and Trail
         const lineMaterial = new THREE.LineBasicMaterial({ color: 0x00ffff, linewidth: 2 });
         const particleMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
-        const particleGeometry = new THREE.SphereGeometry(0.15, 16, 16);
-        const particleMesh = new THREE.Mesh(particleGeometry, particleMaterial);
+        const particleMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), particleMaterial);
         scene.add(particleMesh);
-        
+
         let trajectoryLine;
         let points = [];
 
-        // 2. PHYSICS
         let isPlaying = true;
-        const dt = 0.015; 
-        const MAX_POINTS = 6000; 
-        
+        const dt = 0.015;
+        const MAX_POINTS = 6000;
+
         let r = new THREE.Vector3(0, 0, 0);
         let v = new THREE.Vector3(0, 0, 0);
+        let initialKE = 0;
 
-        // RK4
-        function getAccel(pos, vel, currentB0, q_m_ratio, currentAlpha) {
-            const x = pos.x, y = pos.y, z = pos.z;
-            const B_field = new THREE.Vector3(
-                -currentB0 * currentAlpha * x * z, 
-                -currentB0 * currentAlpha * y * z, 
-                currentB0 * (1 + currentAlpha * z * z)
+        function getBField(pos, currentB0, currentAlpha) {
+            return new THREE.Vector3(
+                -currentB0 * currentAlpha * pos.x * pos.z,
+                -currentB0 * currentAlpha * pos.y * pos.z,
+                currentB0 * (1 + currentAlpha * pos.z * pos.z)
             );
+        }
+
+        function getAccel(pos, vel, currentB0, q_m_ratio, currentAlpha) {
+            const B_field = getBField(pos, currentB0, currentAlpha);
             return new THREE.Vector3().crossVectors(vel, B_field).multiplyScalar(q_m_ratio);
         }
 
-        // 3. UI CONTROLS & LOGIC
         const ui = {
             q: document.getElementById('q'),
             m: document.getElementById('m'),
@@ -141,8 +164,14 @@
             vPar: document.getElementById('vPar'),
             mode: document.getElementById('modeSelect'),
             shape: document.getElementById('fieldShape'),
+            integrator: document.getElementById('integratorSelect'),
             playBtn: document.getElementById('playBtn'),
-            resetBtn: document.getElementById('resetBtn')
+            resetBtn: document.getElementById('resetBtn'),
+            hudKe: document.getElementById('hud-ke'),
+            hudDrift: document.getElementById('hud-drift'),
+            hudLarmor: document.getElementById('hud-larmor'),
+            hudPitch: document.getElementById('hud-pitch'),
+            hudPts: document.getElementById('hud-pts')
         };
 
         function updateLabels() {
@@ -151,9 +180,25 @@
             document.getElementById('val-b0').innerText = parseFloat(ui.B0.value).toFixed(1);
             document.getElementById('val-vp').innerText = parseFloat(ui.vPerp.value).toFixed(1);
             document.getElementById('val-vz').innerText = parseFloat(ui.vPar.value).toFixed(1);
-            
+
             lineMaterial.color.setHex(parseFloat(ui.q.value) < 0 ? 0xff00ff : 0x00ffff);
             particleMaterial.color.setHex(parseFloat(ui.q.value) < 0 ? 0xffbbff : 0xbbffff);
+        }
+
+        function updateTelemetry(q, m, B0, alpha) {
+            const ke = 0.5 * m * v.lengthSq();
+            const driftPct = initialKE > 0 ? Math.abs((ke - initialKE) / initialKE) * 100 : 0;
+            const vPerpMag = Math.hypot(v.x, v.y);
+            const pitchDeg = Math.atan2(vPerpMag, Math.abs(v.z)) * (180 / Math.PI);
+            const bMag = getBField(r, B0, alpha).length();
+            const larmor = (Math.abs(q) > 0.001 && bMag > 0.001) ? (m * vPerpMag) / (Math.abs(q) * bMag) : 0;
+
+            ui.hudKe.innerText = ke.toFixed(4);
+            ui.hudDrift.innerText = driftPct.toFixed(5) + '%';
+            ui.hudDrift.className = driftPct > 0.1 ? 'metric-val drift-warn' : 'metric-val drift-ok';
+            ui.hudLarmor.innerText = larmor.toFixed(3);
+            ui.hudPitch.innerText = pitchDeg.toFixed(1) + '°';
+            ui.hudPts.innerText = points.length;
         }
 
         function resetSimulation() {
@@ -163,16 +208,22 @@
                 trajectoryLine.geometry.dispose();
                 trajectoryLine = null;
             }
-            
-            r.set(0.1, 0, 0); 
+
+            r.set(0.1, 0, 0);
             particleMesh.position.copy(r);
             points.push(r.clone());
 
             v.set(parseFloat(ui.vPerp.value), 0, parseFloat(ui.vPar.value));
+            initialKE = 0.5 * parseFloat(ui.m.value) * v.lengthSq();
             updateLabels();
+            updateTelemetry(
+                parseFloat(ui.q.value),
+                parseFloat(ui.m.value),
+                parseFloat(ui.B0.value),
+                ui.shape.value === 'bottle' ? 0.3 : 0.0
+            );
         }
 
-        // Event Listeners
         [ui.q, ui.m, ui.B0, ui.vPerp, ui.vPar].forEach(input => {
             input.addEventListener('input', () => {
                 ui.mode.value = 'custom';
@@ -185,15 +236,12 @@
             resetSimulation();
         });
 
+        ui.integrator.addEventListener('change', resetSimulation);
+
         ui.playBtn.addEventListener('click', () => {
             isPlaying = !isPlaying;
-            if (isPlaying) {
-                ui.playBtn.innerText = "Pause";
-                ui.playBtn.classList.remove("paused");
-            } else {
-                ui.playBtn.innerText = "Play";
-                ui.playBtn.classList.add("paused");
-            }
+            ui.playBtn.innerText = isPlaying ? 'Pause' : 'Play';
+            ui.playBtn.classList.toggle('paused', !isPlaying);
         });
 
         ui.resetBtn.addEventListener('click', resetSimulation);
@@ -201,10 +249,10 @@
         ui.mode.addEventListener('change', (e) => {
             if (e.target.value === 'nasa') {
                 ui.q.value = -1.0; ui.m.value = 0.5; ui.B0.value = 0.8; ui.vPerp.value = 3.0; ui.vPar.value = 1.0;
-                ui.shape.value = 'bottle'; // NASA relies on the bottle effect
+                ui.shape.value = 'bottle';
             } else if (e.target.value === 'cern') {
                 ui.q.value = 1.0; ui.m.value = 1.0; ui.B0.value = 3.5; ui.vPerp.value = 2.0; ui.vPar.value = 0.3;
-                ui.shape.value = 'bottle'; // CERN relies on the bottle effect
+                ui.shape.value = 'bottle';
             }
             resetSimulation();
         });
@@ -215,8 +263,7 @@
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
-        // 4. ANIMATION & PHYSICS LOOP
-        resetSimulation(); 
+        resetSimulation();
 
         function animate() {
             requestAnimationFrame(animate);
@@ -227,53 +274,53 @@
                 const m = parseFloat(ui.m.value);
                 const B0 = parseFloat(ui.B0.value);
                 const q_m = q / m;
-                
-                // Determine Alpha based on dropdown selection
-                const alpha = (ui.shape.value === 'bottle') ? 0.3 : 0.0;
+                const alpha = ui.shape.value === 'bottle' ? 0.3 : 0.0;
 
-                // RK4 INTEGRATION
-                const k1v = getAccel(r, v, B0, q_m, alpha);
-                const k1r = v.clone();
+                if (ui.integrator.value === 'rk4') {
+                    const k1v = getAccel(r, v, B0, q_m, alpha);
+                    const k1r = v.clone();
 
-                const r2 = r.clone().addScaledVector(k1r, dt / 2);
-                const v2 = v.clone().addScaledVector(k1v, dt / 2);
-                const k2v = getAccel(r2, v2, B0, q_m, alpha);
-                const k2r = v2.clone();
+                    const r2 = r.clone().addScaledVector(k1r, dt / 2);
+                    const v2 = v.clone().addScaledVector(k1v, dt / 2);
+                    const k2v = getAccel(r2, v2, B0, q_m, alpha);
+                    const k2r = v2.clone();
 
-                const r3 = r.clone().addScaledVector(k2r, dt / 2);
-                const v3 = v.clone().addScaledVector(k2v, dt / 2);
-                const k3v = getAccel(r3, v3, B0, q_m, alpha);
-                const k3r = v3.clone();
+                    const r3 = r.clone().addScaledVector(k2r, dt / 2);
+                    const v3 = v.clone().addScaledVector(k2v, dt / 2);
+                    const k3v = getAccel(r3, v3, B0, q_m, alpha);
+                    const k3r = v3.clone();
 
-                const r4 = r.clone().addScaledVector(k3r, dt);
-                const v4 = v.clone().addScaledVector(k3v, dt);
-                const k4v = getAccel(r4, v4, B0, q_m, alpha);
-                const k4r = v4.clone();
+                    const r4 = r.clone().addScaledVector(k3r, dt);
+                    const v4 = v.clone().addScaledVector(k3v, dt);
+                    const k4v = getAccel(r4, v4, B0, q_m, alpha);
+                    const k4r = v4.clone();
 
-                v.addScaledVector(k1v, dt / 6).addScaledVector(k2v, dt / 3).addScaledVector(k3v, dt / 3).addScaledVector(k4v, dt / 6);
-                r.addScaledVector(k1r, dt / 6).addScaledVector(k2r, dt / 3).addScaledVector(k3r, dt / 3).addScaledVector(k4r, dt / 6);
-
+                    v.addScaledVector(k1v, dt / 6).addScaledVector(k2v, dt / 3).addScaledVector(k3v, dt / 3).addScaledVector(k4v, dt / 6);
+                    r.addScaledVector(k1r, dt / 6).addScaledVector(k2r, dt / 3).addScaledVector(k3r, dt / 3).addScaledVector(k4r, dt / 6);
+                } else {
+                    const a = getAccel(r, v, B0, q_m, alpha);
+                    r.addScaledVector(v, dt);
+                    v.addScaledVector(a, dt);
+                }
                 particleMesh.position.copy(r);
                 points.push(r.clone());
 
                 if (points.length > MAX_POINTS) {
                     points.shift();
                 }
-
                 if (points.length > 1) {
                     const geometry = new THREE.BufferGeometry().setFromPoints(points);
                     if (trajectoryLine) {
                         scene.remove(trajectoryLine);
-                        trajectoryLine.geometry.dispose(); 
+                        trajectoryLine.geometry.dispose();
                     }
                     trajectoryLine = new THREE.Line(geometry, lineMaterial);
                     scene.add(trajectoryLine);
                 }
+                updateTelemetry(q, m, B0, alpha);
             }
-
             renderer.render(scene, camera);
         }
-        
         animate();
     </script>
 </body>
